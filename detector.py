@@ -37,8 +37,8 @@ class SuspiciousTradeDetector:
 
     def analyze(self, trade: dict, market: dict) -> list[SuspiciousAlert]:
         alerts = []
-        trade_id = trade.get("id", "")
-        wallet = trade.get("maker_address") or trade.get("taker_address") or "unknown"
+        trade_id = self.client.trade_id(trade)
+        wallet = trade.get("proxyWallet") or trade.get("maker_address") or "unknown"
         usd = self.client.trade_usd_value(trade)
         direction = self._get_direction(trade, market)
         odds = self._get_odds(trade, market)
@@ -127,8 +127,13 @@ class SuspiciousTradeDetector:
 
     @staticmethod
     def _get_direction(trade: dict, market: dict) -> str:
+        # Data API provides outcome directly
+        outcome = trade.get("outcome")
+        if outcome:
+            return str(outcome)
+
         side = str(trade.get("side", "")).upper()
-        outcome_index = trade.get("outcome_index")
+        outcome_index = trade.get("outcomeIndex") or trade.get("outcome_index")
         outcomes = market.get("outcomes", [])
 
         if outcomes and outcome_index is not None:

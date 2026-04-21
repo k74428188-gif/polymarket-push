@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 GAMMA_API = "https://gamma-api.polymarket.com"
-CLOB_API = "https://clob.polymarket.com"
+DATA_API = "https://data-api.polymarket.com"
 
 logger = logging.getLogger(__name__)
 
@@ -41,32 +41,31 @@ class PolymarketClient:
     def get_recent_trades(self, condition_id: str, limit: int = 50) -> list[dict]:
         try:
             resp = self.session.get(
-                f"{CLOB_API}/trades",
-                params={"market": condition_id, "limit": limit},
+                f"{DATA_API}/trades",
+                params={"conditionId": condition_id, "limit": limit},
                 timeout=15,
             )
             resp.raise_for_status()
             data = resp.json()
-            return data if isinstance(data, list) else data.get("data", [])
+            return data if isinstance(data, list) else []
         except Exception as e:
             logger.error(f"get_recent_trades {condition_id}: {e}")
             return []
 
     def get_wallet_trade_count(self, address: str) -> int:
-        """Returns total historical trade count for a wallet address."""
         try:
             resp = self.session.get(
-                f"{CLOB_API}/trades",
-                params={"maker_address": address, "limit": 100},
+                f"{DATA_API}/activity",
+                params={"user": address, "limit": 100},
                 timeout=15,
             )
             resp.raise_for_status()
             data = resp.json()
-            trades = data if isinstance(data, list) else data.get("data", [])
+            trades = data if isinstance(data, list) else []
             return len(trades)
         except Exception as e:
             logger.error(f"get_wallet_trade_count {address}: {e}")
-            return 999  # assume experienced on error (avoid false positives)
+            return 999  # assume experienced on error to avoid false positives
 
     @staticmethod
     def trade_usd_value(trade: dict) -> float:
@@ -76,6 +75,10 @@ class PolymarketClient:
             return round(size * price, 2)
         except (TypeError, ValueError):
             return 0.0
+
+    @staticmethod
+    def trade_id(trade: dict) -> str:
+        return trade.get("transactionHash") or trade.get("id") or ""
 
     @staticmethod
     def trade_timestamp(trade: dict) -> Optional[datetime]:

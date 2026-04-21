@@ -39,10 +39,10 @@ def run():
                     continue
 
                 trades = client.get_recent_trades(market_id, limit=50)
-                new_trades = [t for t in trades if t.get("id") not in seen_trade_ids]
+                new_trades = [t for t in trades if client.trade_id(t) not in seen_trade_ids]
 
                 for trade in new_trades:
-                    trade_id = trade.get("id", "")
+                    trade_id = client.trade_id(trade)
                     if trade_id:
                         seen_trade_ids.add(trade_id)
 
