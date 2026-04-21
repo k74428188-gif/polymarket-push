@@ -13,46 +13,33 @@ class PolymarketClient:
     def __init__(self):
         self.session = requests.Session()
         self.session.headers.update({"Accept": "application/json"})
+        self._market_cache: dict[str, dict] = {}
+        self._wallet_cache: dict[str, dict] = {}
 
-    def get_trump_markets(self) -> list[dict]:
-        markets = []
-        seen_ids = set()
-
-        for query in ["trump", "Trump"]:
-            try:
-                resp = self.session.get(
-                    f"{GAMMA_API}/markets",
-                    params={"q": query, "active": "true", "closed": "false", "limit": 100},
-                    timeout=15,
-                )
-                resp.raise_for_status()
-                data = resp.json()
-                items = data if isinstance(data, list) else data.get("markets", [])
-                for m in items:
-                    mid = m.get("conditionId") or m.get("id")
-                    if mid and mid not in seen_ids:
-                        seen_ids.add(mid)
-                        markets.append(m)
-            except Exception as e:
-                logger.error(f"get_trump_markets query={query}: {e}")
-
-        return markets
-
-    def get_recent_trades(self, condition_id: str, limit: int = 50) -> list[dict]:
+    # ------------------------------------------------------------------
+    # Global trade feed — ALL markets, no keyword filter
+    # ------------------------------------------------------------------
+    def get_global_trades(self, limit: int = 500) -> list[dict]:
         try:
             resp = self.session.get(
                 f"{DATA_API}/trades",
-                params={"conditionId": condition_id, "limit": limit},
-                timeout=15,
+                params={"limit": limit},
+                timeout=20,
             )
             resp.raise_for_status()
             data = resp.json()
             return data if isinstance(data, list) else []
         except Exception as e:
-            logger.error(f"get_recent_trades {condition_id}: {e}")
+            logger.error(f"get_global_trades: {e}")
             return []
 
-    def get_wallet_trade_count(self, address: str) -> int:
+    # ------------------------------------------------------------------
+    # Wallet activity — lifetime trade count + estimated win rate
+    # ------------------------------------------------------------------
+    def get_wallet_profile(self, address: str) -> dict:
+        """Returns {trade_count, win_rate} for a wallet — cached per session."""
+        if address in self._wallet_cache:
+            return self._wallet_cache[address]
         try:
             resp = self.session.get(
                 f"{DATA_API}/activity",
@@ -61,11 +48,47 @@ class PolymarketClient:
             )
             resp.raise_for_status()
             data = resp.json()
-            trades = data if isinstance(data, list) else []
-            return len(trades)
+            if not isinstance(data, list):
+                return {"trade_count": 999, "win_rate": None}
+
+            trade_count = len(data)
+            wins = sum(1 for t in data if float(t.get("profit", 0) or 0) > 0)
+            win_rate = round(wins / trade_count, 3) if trade_count > 0 else None
+            result = {"trade_count": trade_count, "win_rate": win_rate}
+            self._wallet_cache[address] = result
+            return result
         except Exception as e:
-            logger.error(f"get_wallet_trade_count {address}: {e}")
-            return 999  # assume experienced on error to avoid false positives
+            logger.error(f"get_wallet_profile {address}: {e}")
+            return {"trade_count": 999, "win_rate": None}
+
+    # ------------------------------------------------------------------
+    # Market metadata — resolution time, end date
+    # ------------------------------------------------------------------
+    def get_market_meta(self, condition_id: str) -> Optional[dict]:
+        if condition_id in self._market_cache:
+            return self._market_cache[condition_id]
+        try:
+            resp = self.session.get(
+                f"{GAMMA_API}/markets",
+                params={"conditionId": condition_id},
+                timeout=10,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            markets = data if isinstance(data, list) else []
+            if markets:
+                self._market_cache[condition_id] = markets[0]
+                return markets[0]
+        except Exception as e:
+            logger.error(f"get_market_meta {condition_id}: {e}")
+        return None
+
+    # ------------------------------------------------------------------
+    # Helpers
+    # ------------------------------------------------------------------
+    @staticmethod
+    def trade_id(trade: dict) -> str:
+        return trade.get("transactionHash") or trade.get("id") or ""
 
     @staticmethod
     def trade_usd_value(trade: dict) -> float:
@@ -75,10 +98,6 @@ class PolymarketClient:
             return round(size * price, 2)
         except (TypeError, ValueError):
             return 0.0
-
-    @staticmethod
-    def trade_id(trade: dict) -> str:
-        return trade.get("transactionHash") or trade.get("id") or ""
 
     @staticmethod
     def trade_timestamp(trade: dict) -> Optional[datetime]:
