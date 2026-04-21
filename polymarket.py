@@ -19,11 +19,14 @@ class PolymarketClient:
     # ------------------------------------------------------------------
     # Global trade feed — ALL markets, no keyword filter
     # ------------------------------------------------------------------
-    def get_global_trades(self, limit: int = 500) -> list[dict]:
+    def get_global_trades(self, since_ts: Optional[int] = None, limit: int = 500) -> list[dict]:
+        params: dict = {"limit": limit}
+        if since_ts:
+            params["startTs"] = since_ts
         try:
             resp = self.session.get(
                 f"{DATA_API}/trades",
-                params={"limit": limit},
+                params=params,
                 timeout=20,
             )
             resp.raise_for_status()

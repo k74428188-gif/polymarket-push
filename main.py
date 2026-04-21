@@ -1,6 +1,7 @@
 import os
 import time
 import logging
+from datetime import timezone, datetime
 from polymarket import PolymarketClient
 from detector import SuspiciousTradeDetector
 from alerter import TwilioAlerter
@@ -28,14 +29,20 @@ def run():
         "polling every %ds.", POLL_INTERVAL_SECS
     )
 
+    # Bootstrap: start from 2 minutes ago so we don't miss anything on first run
+    last_poll_ts = int(time.time()) - 120
+
     while True:
         try:
             cycle_start = time.monotonic()
+            poll_ts = int(time.time())
 
-            trades = client.get_global_trades(limit=500)
+            # Fetch only trades since last poll (with 10s overlap buffer)
+            trades = client.get_global_trades(since_ts=last_poll_ts - 10, limit=500)
             new_trades = [t for t in trades if client.trade_id(t) not in seen_trade_ids]
+            last_poll_ts = poll_ts
 
-            logger.info("Fetched %d trades, %d new.", len(trades), len(new_trades))
+            logger.info("Fetched %d trades since last poll, %d new.", len(trades), len(new_trades))
 
             for trade in new_trades:
                 tid = client.trade_id(trade)
